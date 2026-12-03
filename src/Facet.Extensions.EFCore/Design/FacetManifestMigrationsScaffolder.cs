@@ -30,10 +30,19 @@ public class FacetManifestMigrationsScaffolder : MigrationsScaffolder
         return files;
     }
 
+#if NET11_0_OR_GREATER
+    // EF Core 11 added 'offline' (remove without connecting to the database) and made this the
+    // virtual overload; the 5-parameter one is no longer overridable.
+    /// <inheritdoc />
+    public override MigrationFiles RemoveMigration(string projectDir, string? rootNamespace, bool force, string? language, bool dryRun, bool offline)
+    {
+        var files = base.RemoveMigration(projectDir, rootNamespace, force, language, dryRun, offline);
+#else
     /// <inheritdoc />
     public override MigrationFiles RemoveMigration(string projectDir, string? rootNamespace, bool force, string? language, bool dryRun)
     {
         var files = base.RemoveMigration(projectDir, rootNamespace, force, language, dryRun);
+#endif
         if (!dryRun)
         {
             WriteManifestBeside(files);

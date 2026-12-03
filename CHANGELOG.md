@@ -6,6 +6,7 @@ All notable changes to Facet are documented in this file.
 
 ### Added
 
+- .NET 11 support: all runtime packages (`Facet.Attributes`, `Facet.Extensions`, `Facet.Mapping`, `Facet.Mapping.Expressions`, `Facet.Extensions.EFCore`, `Facet.Extensions.EFCore.Mapping`, `Facet.Dashboard`) now ship a `net11.0` build. `Facet.Extensions.EFCore` and `Facet.Extensions.EFCore.Mapping` use EF Core 11 on .NET 11 (EF Core 11 runs only on .NET 11; other targets keep their EF Core line).
 - Added `SetAccessor` parameter to `[Facet]` with `PropertySetAccessor` enum (`Preserve` / `Set` / `Init`) to override the set accessor emitted on all generated properties (#381). Supports the immutable builder pattern: one mutable facet for building, one init-only facet as the frozen read model.
 - Each facet type now emits two generated files by default: `{Type}.Properties.g.cs` (property declarations) and `{Type}.Mappings.g.cs` (constructors, projections, and conversion methods). Opt out globally by setting `<Facet_SplitGeneratedFiles>false</Facet_SplitGeneratedFiles>` in your `.csproj` or `Directory.Build.props` to restore the previous single-file output.
 

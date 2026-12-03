@@ -89,7 +89,7 @@ Instead of manually creating each facet, **Facet** auto-generates them from a si
 - Works with any LINQ provider via `Facet.Extensions`
 - Async EF Core variants with cancellation token support
 - Custom async mappers with dependency injection for mappings that require I/O
-- Supports **.NET 8, .NET 9, and .NET 10**
+- Supports **.NET 8, .NET 9, .NET 10, and .NET 11**
 - Zero runtime cost, no reflection, everything generated at compile time
 
 ## :rocket: Quick Start
