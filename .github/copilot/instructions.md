@@ -18,7 +18,11 @@ Facet replaces all of that with a single attribute. Everything is generated at c
 Generated types can be: `class`, `record`, `struct`, `record struct`.
 
 ### Supported .NET Versions
-.NET 8, .NET 9, .NET 10.
+- `Facet` (generator + analyzers) and `Facet.Attributes` target `netstandard2.0`, so they work in any project that uses a current Roslyn compiler.
+- Runtime packages (`Facet.Extensions`, `Facet.Mapping`, `Facet.Mapping.Expressions`, `Facet.Extensions.EFCore`, `Facet.Extensions.EFCore.Mapping`, `Facet.Dashboard`) target .NET 8, .NET 9, .NET 10 and .NET 11. The EF Core packages use the EF Core major version that matches the target framework.
+
+### Agent Skill for Facet consumers
+For guidance on *using* Facet in an application (choosing a declaration, contract safety, projections, diagnostics), see the official Agent Skill in [`skills/facet`](../../skills/facet/SKILL.md) and the install guide in [`docs/22_AgentSkills.md`](../../docs/22_AgentSkills.md). This file is about developing Facet itself; keep the two consistent when behavior changes.
 
 ---
 
@@ -71,6 +75,10 @@ The primary attribute. Placed on a `partial` class/record/struct. The generator 
 | `GenerateEquality` | `false` | Value-equality (`Equals`, `GetHashCode`, `==`, `!=`, `IEquatable<T>`) |
 | `SourceSignature` | `null` | 8-char hash; analyzer warns (FAC022) when source structure drifts |
 | `UseFullName` | `false` | Use fully-qualified name for generated file to avoid collisions |
+| `MaxDepthToSource` | `0` (unlimited) | Depth limit for nested `ToSource` mapping |
+| `ToSourceConfiguration` | `null` | Custom mapping applied by `ToSource()` |
+| `CopyDocs` / `InheritDocs` | `true` / `true` | Copy XML docs from source members; inherit docs from base types/interfaces when a member has none |
+| `SetAccessor` | `Preserve` | `PropertySetAccessor.Preserve`, `Set` or `Init` for generated property setters |
 
 **Mutually exclusive**: `Exclude` and `Include` cannot both be set (FAC009 error).
 
@@ -112,7 +120,9 @@ Applied directly to the **domain class** (not a separate DTO). Generates a full 
 
 **Generated names** (example for `Product`): `ProductCreateDto`, `ProductUpdateDto`, `ProductResponseDto`, `ProductQueryDto`, `ProductUpsertDto`, `ProductPatchDto`
 
-**Key properties**: `OutputType` (Class/Record/Struct/RecordStruct), `Namespace`, `ExcludeProperties`, `ExcludeAuditFields` (auto-excludes CreatedAt, UpdatedAt, etc.), `Prefix`, `Suffix`, `GenerateConstructors`, `GenerateProjections`
+**Key properties**: `OutputType` (Class/Record/Struct/RecordStruct, optionally `Partial`/`Interface`), `Namespace`, `ExcludeProperties`, `ExcludeAuditFields` (auto-excludes CreatedAt, UpdatedAt, etc.), `ExcludeNavigationProperties` (uses the EF model manifest), `Prefix`, `Suffix`, `GenerateConstructors`, `GenerateProjections`
+
+`[GenerateDtosFor(typeof(TEntity))]` applies the same generation to a type you do not own (for example an entity in another assembly). `DtoPreset` provides predefined combinations. `[GenerateAuditableDtos]` is obsolete; use `[GenerateDtos(ExcludeAuditFields = true)]`.
 
 ---
 
@@ -143,6 +153,7 @@ For a `partial class UserDto` with `[Facet(typeof(User))]`:
 1. **Properties** — one per included source member, with type, nullability, `init`, `required` as configured
 2. **Source constructor** — `public UserDto(User source)` that copies all members. Handles: nested facets, collections (`List<T>`, arrays, `IEnumerable<T>`), enum conversions, `MapFrom`, `MapWhen`, `BeforeMap`/`AfterMap` hooks, depth tracking (`__depth`, `__processed` HashSet), custom `Configuration.Map()` call
 3. **Parameterless constructor** — `public UserDto()` for object initializers and testing
+   - **`FromSource` factory** — `public static UserDto FromSource(User source)` for class and struct facets. A `partial record` facet is emitted as a positional record (`partial record UserDto(int Id, ...)`) and gets no `FromSource`; properties the user declares in the record body (`[MapFrom]`/`[MapWhen]`) are not positional parameters and are assigned in the constructor body and the projection's object initializer instead.
 4. **Copy constructor** (opt-in) — `public UserDto(UserDto other)`
 5. **Static `Projection` property** — `public static Expression<Func<User, UserDto>> Projection { get; }` — a compile-time LINQ expression identical in semantics to the constructor, usable directly in EF Core `.Select(UserDto.Projection)`
 6. **`ToSource()` method** (opt-in) — maps back to `User`
@@ -162,8 +173,10 @@ SyntaxProvider.ForAttributeWithMetadataName(...)
   → transform: ModelBuilder.BuildModel(ctx, globalConfig, token)
   → .Collect() all models (for nested facet lookup)
   → RegisterSourceOutput: CodeBuilder.Generate(model, facetLookup)
-  → spc.AddSource("{FullName}.g.cs", ...)
+  → spc.AddSource("{FullName}.Properties.g.cs" / "{FullName}.Mappings.g.cs", ...)
 ```
+
+Generated output is split into a properties file and a mappings file per type by default; `Facet_SplitGeneratedFiles=false` emits a single `{FullName}.g.cs`.
 
 ### Key classes
 
@@ -204,13 +217,15 @@ Any `[Facet]` attribute default can be overridden project-wide in `.csproj`:
   <!-- etc. -->
 </PropertyGroup>
 ```
-Keys: `Facet_GenerateConstructor`, `Facet_GenerateParameterlessConstructor`, `Facet_GenerateProjection`, `Facet_GenerateToSource`, `Facet_IncludeFields`, `Facet_ChainToParameterlessConstructor`, `Facet_NullableProperties`, `Facet_CopyAttributes`, `Facet_UseFullName`, `Facet_GenerateCopyConstructor`, `Facet_GenerateEquality`, `Facet_MaxDepth`, `Facet_PreserveReferences`
+Keys: `Facet_GenerateConstructor`, `Facet_GenerateParameterlessConstructor`, `Facet_GenerateProjection`, `Facet_GenerateToSource`, `Facet_IncludeFields`, `Facet_ChainToParameterlessConstructor`, `Facet_NullableProperties`, `Facet_CopyAttributes`, `Facet_CopyDocs`, `Facet_InheritDocs`, `Facet_UseFullName`, `Facet_GenerateCopyConstructor`, `Facet_GenerateEquality`, `Facet_MaxDepth`, `Facet_MaxDepthToSource`, `Facet_PreserveReferences`, `Facet_SplitGeneratedFiles`
+
+The authoritative list is `GlobalConfigurationDefaults` (`src/Facet/Generators/Shared/GlobalConfigurationDefaults.cs`).
 
 ---
 
-## Roslyn Analyzers (FAC001–FAC023)
+## Roslyn Analyzers (FAC001–FAC108)
 
-17 comprehensive analyzers provide real-time feedback:
+Analyzers provide real-time feedback (user-facing reference: `docs/13_AnalyzerRules.md` and `skills/facet/references/diagnostics.md`):
 
 | ID | Severity | Rule |
 |---|---|---|
@@ -231,8 +246,23 @@ Keys: `Facet_GenerateConstructor`, `Facet_GenerateParameterlessConstructor`, `Fa
 | FAC015 | Error | `[Flatten]` source type can't be resolved |
 | FAC016 | Warning | Unusual `MaxDepth` in `[Flatten]` |
 | FAC017 | Info | `LeafOnly` naming strategy may cause collisions |
+| FAC018 | Error | `[Wrapper]` type must be `partial` |
+| FAC019 | Error | `[Wrapper]` include/exclude name doesn't exist in source |
+| FAC020 | Error | `[Wrapper]` source type can't be resolved |
+| FAC021 | Error | Both include and exclude specified on `[Wrapper]` |
 | FAC022 | Warning | Source entity structure changed — update `SourceSignature` |
 | FAC023 | Warning | `GenerateToSource=true` but `ToSource` can't be generated (no parameterless ctor or setters) |
+| FAC024 | Error | `[MapFrom]` names a source member that doesn't exist |
+| FAC025 | Warning | Unusual `MaxDepthToSource` value |
+| FAC100 | Warning | `[GenerateDtos]` generator hit an error for a type |
+| FAC101 | Error | `OutputType` combines several concrete kinds |
+| FAC102 | Error | `OutputType.Partial` without an output kind |
+| FAC103 | Error | EF model manifest can't be read |
+| FAC104 | Error | EF model manifest version not supported |
+| FAC105 | Error | Shaped `[GenerateDtos]` type has no manifest entry |
+| FAC106 | Warning | Property unknown to the EF model manifest |
+| FAC107 | Info | DTO coverage summary of manifest entities |
+| FAC108 | Info | Entity has no or partial DTO coverage (code fix adds `[GenerateDtosFor]`) |
 
 A **code fix provider** exists for FAC022 (auto-updates `SourceSignature` hash).
 
@@ -323,21 +353,21 @@ Setting `SourceSignature` on a `[Facet]` attribute stores an 8-char SHA hash of 
 Facet is a C# source generator library that enables compile-time DTO generation, projections, and mapping without runtime overhead. The library consists of multiple packages that work together to provide a complete projection and mapping solution for .NET applications.
 
 ## Project Structure
-- **src/Facet/** � Core source generator library (attributes, generators, shared utilities)
-- **src/Facet.Extensions/** � Provider-agnostic extension methods for mapping and projections
-- **src/Facet.Mapping/** � Advanced static mapping configuration with async support
-- **src/Facet.Mapping.Expressions/** � Expression tree transformation utilities
-- **src/Facet.Extensions.EFCore/** � Entity Framework Core-specific async extensions
-- **src/Facet.Extensions.EFCore.Mapping/** � Advanced EF Core custom mapper support with DI
-- **test/Facet.Tests/** � Comprehensive unit and integration tests
-- **docs/** � Documentation and guides
+- **src/Facet/** — Core source generator library (attributes, generators, shared utilities)
+- **src/Facet.Extensions/** — Provider-agnostic extension methods for mapping and projections
+- **src/Facet.Mapping/** — Advanced static mapping configuration with async support
+- **src/Facet.Mapping.Expressions/** — Expression tree transformation utilities
+- **src/Facet.Extensions.EFCore/** — Entity Framework Core-specific async extensions
+- **src/Facet.Extensions.EFCore.Mapping/** — Advanced EF Core custom mapper support with DI
+- **test/Facet.Tests/** — Comprehensive unit and integration tests
+- **docs/** — Documentation and guides
 
 ## Build & Runtime Commands
-- `dotnet build` or `dotnet build Facet.sln` � Compiles the entire solution
-- `dotnet test` � Runs all tests in the test project
-- `dotnet test --filter "FullyQualifiedName~{TestCategory}"` � Runs specific test category (e.g., GenerateDtos, Facet, Flatten)
-- `dotnet pack` � Creates NuGet packages for distribution
-- `dotnet build --no-incremental` � Clean build (useful when generator changes aren't being picked up)
+- `dotnet build` or `dotnet build Facet.sln` — Compiles the entire solution
+- `dotnet test` — Runs all tests in the test project
+- `dotnet test --filter "FullyQualifiedName~{TestCategory}"` — Runs specific test category (e.g., GenerateDtos, Facet, Flatten)
+- `dotnet pack` — Creates NuGet packages for distribution
+- `dotnet build --no-incremental` — Clean build (useful when generator changes aren't being picked up)
 
 **Important**: Source generators cache aggressively. If changes to generators aren't reflected:
 1. Clean the solution: `dotnet clean`
@@ -349,10 +379,10 @@ Facet is a C# source generator library that enables compile-time DTO generation,
 ### Source Generator Structure (src/Facet/Generators/)
 All generators follow Roslyn's incremental generator pattern:
 
-- **FacetGenerator.cs** � Generates projections from `[Facet]` attribute
-- **GenerateDtosGenerator.cs** � Generates CRUD DTOs from `[GenerateDtos]` and `[GenerateAuditableDtos]`
-- **FlattenGenerator.cs** � Generates flattened DTOs from `[Flatten]` attribute
-- **Shared/** � Common utilities (`GeneratorUtilities.cs`, `AttributeValidator.cs`, etc.)
+- **FacetGenerator.cs** — Generates projections from `[Facet]` attribute
+- **GenerateDtosGenerator.cs** — Generates CRUD DTOs from `[GenerateDtos]`, `[GenerateDtosFor]` and the obsolete `[GenerateAuditableDtos]`
+- **FlattenGenerator.cs** — Generates flattened DTOs from `[Flatten]` attribute
+- **Shared/** — Common utilities (`GeneratorUtilities.cs`, `AttributeValidator.cs`, etc.)
 
 **Key Principles**:
 - Use incremental generators (`IIncrementalGenerator`) for performance
@@ -361,7 +391,7 @@ All generators follow Roslyn's incremental generator pattern:
 - Always handle `CancellationToken` to support incremental compilation
 - Generated code should include `#nullable enable` directive
 - Use `<auto-generated>` header in all generated files
-- Never throw exceptions in generators � swallow and return null instead
+- Never throw exceptions in generators — swallow and return null instead
 
 ### Generator Hint Names
 - Hint names (file names passed to `context.AddSource()`) **cannot contain** invalid filename characters like `:`, `<`, `>`, `|`, etc.
@@ -370,10 +400,10 @@ All generators follow Roslyn's incremental generator pattern:
 
 ### Model Structure
 Each generator defines target models that capture attribute data:
-- `FacetTargetModel` � For `[Facet]` attribute
-- `GenerateDtosTargetModel` � For `[GenerateDtos]` attribute
-- `FlattenTargetModel` � For `[Flatten]` attribute
-- `FacetMember` � Represents properties/fields with metadata (nullability, init-only, required)
+- `FacetTargetModel` — For `[Facet]` attribute
+- `GenerateDtosTargetModel` — For `[GenerateDtos]` attribute
+- `FlattenTargetModel` — For `[Flatten]` attribute
+- `FacetMember` — Represents properties/fields with metadata (nullability, init-only, required)
 
 ### Extension Methods (src/Facet.Extensions/)
 - Static extension methods for `ToFacet<T>()`, `SelectFacets<T>()`, `ToSource<T>()`
@@ -428,19 +458,21 @@ catch (Exception)
 }
 ```
 
-Never let exceptions bubble up from generators � this crashes the compilation.
+Never let exceptions bubble up from generators — this crashes the compilation.
 
 ## Testing Requirements
 
 ### Test Organization
 Tests are organized by feature in `test/Facet.Tests/`:
-- **UnitTests/Core/** � Core generator functionality tests
-  - `Facet/` � `[Facet]` attribute tests
-  - `GenerateDtos/` � `[GenerateDtos]` tests
-  - `Flatten/` � `[Flatten]` tests
-- **UnitTests/Extensions/** � Extension method tests
-- **IntegrationTests/** � End-to-end scenarios
-- **TestModels/** � Test entities and DTOs
+- **UnitTests/Core/** — Core generator functionality tests
+  - `Facet/` — `[Facet]` attribute tests
+  - `GenerateDtos/` — `[GenerateDtos]` tests
+  - `Flatten/` — `[Flatten]` tests
+- **UnitTests/Extensions/** — Extension method tests
+- **DiagnosticTests/** — Analyzer and diagnostic scenarios
+- **TestModels/** — Test entities and DTOs
+
+The test project targets `net10.0` and `net11.0`; `dotnet test` runs both. For generator output the test project's own types cannot cover (global namespace, expected compiler diagnostics), use a `CSharpGeneratorDriver`-based test such as `UnitTests/Core/Facet/GlobalNamespaceSourceTests.cs`.
 
 ### Test Conventions
 - Use xUnit framework
@@ -515,13 +547,13 @@ Follow conventional commits:
 ```
 
 **Types**:
-- `fix` � Bug fixes
-- `feat` � New features
-- `docs` � Documentation changes
-- `test` � Test additions or modifications
-- `refactor` � Code refactoring without behavior changes
-- `perf` � Performance improvements
-- `chore` � Build process, dependencies, tooling
+- `fix` — Bug fixes
+- `feat` — New features
+- `docs` — Documentation changes
+- `test` — Test additions or modifications
+- `refactor` — Code refactoring without behavior changes
+- `perf` — Performance improvements
+- `chore` — Build process, dependencies, tooling
 
 **Scopes**: `generator`, `facet`, `dtos`, `flatten`, `extensions`, `efcore`, `tests`, `docs`
 
@@ -565,9 +597,9 @@ Leverage C#'s type system. No reflection at runtime (except in non-generic exten
 - Comprehensive XML documentation
 
 ### 4. Compatibility
-- Support .NET Standard 2.0 for Facet (generator)
-- Support .NET 6+ for extensions
-- Support EF Core 6+ for EF Core packages
+- Support .NET Standard 2.0 for Facet (generator) and Facet.Attributes
+- Support .NET 8–11 for runtime packages
+- EF Core packages track the EF Core major version of each target framework (8, 9, 10, 11)
 
 ### 5. Performance
 - Incremental generators for fast compilation
@@ -614,6 +646,7 @@ Leverage C#'s type system. No reflection at runtime (except in non-generic exten
 - [Incremental Generators](https://github.com/dotnet/roslyn/blob/main/docs/features/incremental-generators.md)
 - [C# Coding Conventions](https://learn.microsoft.com/en-us/dotnet/csharp/fundamentals/coding-style/coding-conventions)
 - **Project Documentation**: `docs/README.md`
+- **Agent Skill for Facet users**: `skills/facet/SKILL.md` (install guide: `docs/22_AgentSkills.md`)
 - **Comprehensive Blog Post**: [Facets in .NET](https://tim-maes.com/blog/2025/09/28/facets-in-dotnet-(2)/)
 
 ## Quick Reference
@@ -637,6 +670,7 @@ Leverage C#'s type system. No reflection at runtime (except in non-generic exten
 - [ ] All tests pass (`dotnet test`)
 - [ ] Code follows conventions (file-scoped namespaces, XML docs, etc.)
 - [ ] Added tests for new features or bug fixes
-- [ ] Updated documentation if needed
+- [ ] Updated documentation if needed (including `skills/facet` when user-facing behavior or guidance changes)
+- [ ] Added an entry under `## [Unreleased]` in `CHANGELOG.md`
 - [ ] Verified generated code quality
 - [ ] No breaking changes (or documented if necessary)

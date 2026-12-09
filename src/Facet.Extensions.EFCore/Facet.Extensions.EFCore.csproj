@@ -4,7 +4,8 @@
         <TargetFrameworks>net8.0;net9.0;net10.0;net11.0</TargetFrameworks>
         <IsPackable>true</IsPackable>
         <PackageId>Facet.Extensions.EFCore</PackageId>
-        <Description>EF Core async extension methods and design-time services (EF model manifest for navigation-aware DTO generation) for Facet.</Description>
+        <Description>Entity Framework Core integration for Facet: async projection and update extension methods, and design-time services that write the EF model manifest used for navigation-aware DTO generation.</Description>
+        <PackageTags>facet efcore entity-framework-core dto projection linq async source-generator</PackageTags>
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <Title>Facet.Extensions.EFCore</Title>
         <PackageProjectUrl>https://www.github.com/Tim-Maes/Facet</PackageProjectUrl>

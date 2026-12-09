@@ -61,6 +61,14 @@ internal static class ConstructorGenerator
             return;
         }
 
+        var positionalMembers = CodeGenerationHelpers.GetPositionalMembers(model);
+
+        // A positional record without parameters already has a parameterless primary constructor.
+        if (isPositional && positionalMembers.Count == 0)
+        {
+            return;
+        }
+
         sb.AppendLine("    /// <summary>");
         sb.AppendLine($"    /// Initializes a new instance of the <see cref=\"{model.Name}\"/> class with default values.");
         sb.AppendLine("    /// </summary>");
@@ -71,7 +79,7 @@ internal static class ConstructorGenerator
 
         if (isPositional && !model.HasExistingPrimaryConstructor)
         {
-            var defaultValues = model.Members.Select(m => GeneratorUtilities.GetDefaultValue(m.TypeName)).ToArray();
+            var defaultValues = positionalMembers.Select(m => GeneratorUtilities.GetDefaultValue(m.TypeName)).ToArray();
             var defaultArgs = string.Join(", ", defaultValues);
 
             sb.AppendLine($"    public {model.Name}() : this({defaultArgs})");
@@ -88,6 +96,29 @@ internal static class ConstructorGenerator
     }
 
     #region Private Helper Methods
+
+    /// <summary>
+    /// Assigns members the user declared in a positional record's body (<c>[MapFrom]</c> / <c>[MapWhen]</c>).
+    /// They are not positional parameters, so the chained primary constructor does not set them.
+    /// </summary>
+    private static void GenerateUserDeclaredPositionalAssignments(
+        StringBuilder sb,
+        FacetTargetModel model,
+        int maxDepth,
+        bool useDepthParameter,
+        bool preserveReferences)
+    {
+        var userDeclared = CodeGenerationHelpers.GetUserDeclaredMembers(model);
+        if (userDeclared.Count == 0)
+            return;
+
+        var sourceNames = GetSourcePropertySet(model);
+        foreach (var m in userDeclared)
+        {
+            var sourceValue = ExpressionBuilder.GetSourceValueExpression(m, "source", maxDepth, useDepthParameter, preserveReferences, sourceNames);
+            sb.AppendLine($"        this.{m.Name} = {sourceValue};");
+        }
+    }
 
     private static void GenerateMainConstructor(
         StringBuilder sb,
@@ -127,7 +158,7 @@ internal static class ConstructorGenerator
         {
             var sourceNames = GetSourcePropertySet(model);
             var args = string.Join(", ",
-                model.Members.Select(m => ExpressionBuilder.GetSourceValueExpression(m, "source", 0, false, false, sourceNames)));
+                CodeGenerationHelpers.GetPositionalMembers(model).Select(m => ExpressionBuilder.GetSourceValueExpression(m, "source", 0, false, false, sourceNames)));
             ctorSig += $" : this({args})";
         }
         else if (model.ChainToParameterlessConstructor && !isPositional)
@@ -205,6 +236,7 @@ internal static class ConstructorGenerator
             {
                 sb.AppendLine($"        {model.BeforeMapConfigurationTypeName}.BeforeMap(source, this);");
             }
+            GenerateUserDeclaredPositionalAssignments(sb, model, 0, false, false);
             sb.AppendLine($"        {GetMappingCall(model, "source", "this")};");
             if (hasAfterMap)
             {
@@ -217,6 +249,7 @@ internal static class ConstructorGenerator
             {
                 sb.AppendLine($"        {model.BeforeMapConfigurationTypeName}.BeforeMap(source, this);");
             }
+            GenerateUserDeclaredPositionalAssignments(sb, model, 0, false, false);
             if (hasAfterMap)
             {
                 sb.AppendLine($"        {model.AfterMapConfigurationTypeName}.AfterMap(source, this);");
@@ -254,7 +287,7 @@ internal static class ConstructorGenerator
         {
             var sourceNames = GetSourcePropertySet(model);
             var args = string.Join(", ",
-                model.Members.Select(m => ExpressionBuilder.GetSourceValueExpression(m, "source", model.MaxDepth, true, model.PreserveReferences, sourceNames)));
+                CodeGenerationHelpers.GetPositionalMembers(model).Select(m => ExpressionBuilder.GetSourceValueExpression(m, "source", model.MaxDepth, true, model.PreserveReferences, sourceNames)));
             ctorSig += $" : this({args})";
         }
         else if (model.ChainToParameterlessConstructor && !isPositional)
@@ -273,9 +306,13 @@ internal static class ConstructorGenerator
         {
             GenerateDepthAwareConstructorBody(sb, model, hasInitOnlyProperties, hasCustomMapping);
         }
-        else if (hasCustomMapping && !model.HasExistingPrimaryConstructor)
+        else if (!model.HasExistingPrimaryConstructor)
         {
-            sb.AppendLine($"        {GetMappingCall(model, "source", "this")};");
+            GenerateUserDeclaredPositionalAssignments(sb, model, model.MaxDepth, true, model.PreserveReferences);
+            if (hasCustomMapping)
+            {
+                sb.AppendLine($"        {GetMappingCall(model, "source", "this")};");
+            }
         }
 
         sb.AppendLine("    }");

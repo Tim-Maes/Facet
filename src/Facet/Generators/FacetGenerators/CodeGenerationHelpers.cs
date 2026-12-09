@@ -12,6 +12,22 @@ namespace Facet.Generators;
 internal static class CodeGenerationHelpers
 {
     /// <summary>
+    /// Members that become parameters of a generated positional record declaration.
+    /// Members the user declares in the record body (<c>[MapFrom]</c> / <c>[MapWhen]</c> properties)
+    /// are excluded: a body declaration hides a positional parameter of the same name (CS8907),
+    /// so those members are assigned in constructor bodies and projection initializers instead.
+    /// </summary>
+    public static IReadOnlyList<FacetMember> GetPositionalMembers(FacetTargetModel model)
+        => model.Members.Where(static m => !m.IsUserDeclared).ToArray();
+
+    /// <summary>
+    /// Members of a positional record that are declared in the record body by the user and must be
+    /// assigned explicitly, because they are not positional parameters.
+    /// </summary>
+    public static IReadOnlyList<FacetMember> GetUserDeclaredMembers(FacetTargetModel model)
+        => model.Members.Where(static m => m.IsUserDeclared).ToArray();
+
+    /// <summary>
     /// Collects namespaces needed only for the <c>.Properties.g.cs</c> split file.
     /// Excludes mapping-only namespaces such as <c>System.Linq</c>,
     /// <c>System.Linq.Expressions</c>, the source type's namespace, and the

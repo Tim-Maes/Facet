@@ -623,24 +623,44 @@ internal static class ProjectionGenerator
         Dictionary<string, List<FacetTargetModel>> facetLookup)
     {
         var visitedTypes = new HashSet<string> { model.Name };
-        var includedMembers = model.Members.Where(m => m.MapFromIncludeInProjection).ToArray();
+        // Positional parameters must all be supplied; members the user declares in the record body
+        // ([MapFrom] / [MapWhen]) are not parameters and are set through an object initializer.
+        var positionalMembers = CodeGenerationHelpers.GetPositionalMembers(model);
+        var initializerMembers = CodeGenerationHelpers.GetUserDeclaredMembers(model)
+            .Where(m => m.MapFromIncludeInProjection)
+            .ToArray();
         var sourceNames = model.SourcePropertyNames.Length > 0
             ? new HashSet<string>(model.SourcePropertyNames, StringComparer.Ordinal)
             : new HashSet<string>(StringComparer.Ordinal);
-        
+
         sb.Append($"{indent}source => new {model.Name}(");
-        
-        for (int i = 0; i < includedMembers.Length; i++)
+
+        for (int i = 0; i < positionalMembers.Count; i++)
         {
-            var member = includedMembers[i];
+            var member = positionalMembers[i];
             var projectionValue = GetProjectionValueExpression(member, "source", indent, facetLookup, visitedTypes, 0, model.MaxDepth, sourceNames);
             sb.Append(projectionValue);
-            
-            if (i < includedMembers.Length - 1)
+
+            if (i < positionalMembers.Count - 1)
                 sb.Append(", ");
         }
-        
-        sb.AppendLine(");");
+
+        if (initializerMembers.Length == 0)
+        {
+            sb.AppendLine(");");
+            return;
+        }
+
+        sb.AppendLine(")");
+        sb.AppendLine($"{indent}{{");
+        for (int i = 0; i < initializerMembers.Length; i++)
+        {
+            var member = initializerMembers[i];
+            var projectionValue = GetProjectionValueExpression(member, "source", indent, facetLookup, visitedTypes, 0, model.MaxDepth, sourceNames);
+            var comma = i < initializerMembers.Length - 1 ? "," : "";
+            sb.AppendLine($"{indent}    {member.Name} = {projectionValue}{comma}");
+        }
+        sb.AppendLine($"{indent}}};");
     }
 
     /// <summary>

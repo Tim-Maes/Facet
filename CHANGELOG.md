@@ -6,9 +6,20 @@ All notable changes to Facet are documented in this file.
 
 ### Added
 
+- Official Agent Skill for Facet in [`skills/facet`](skills/facet/SKILL.md), following the open Agent Skills format: guidance for AI coding agents on choosing a declaration, contract safety, projections, EF Core, diagnostics and validation. Install it with `npx skills add Tim-Maes/Facet --skill facet`; see the [Agent Skills guide](docs/22_AgentSkills.md).
+- README and NuGet package descriptions rewritten around declarative, compile-time generation, with a section on agentic and spec-driven development.
+
+### Fixed
+
+- A `partial record` facet with its own `[MapFrom]` or `[MapWhen]` property now maps that property. Such a property also became a positional parameter of the generated record, which the user's declaration hid (CS8907 "Parameter is unread"), so the generated constructors left it at its initializer value; with `GenerateParameterlessConstructor = false` the generated `Projection` did not compile (CS1729). The property is no longer a positional parameter: the generated constructors assign it, and `Projection` sets it in an object initializer.
+
+## [6.8.0] - 2026-12-03
+
+### Added
+
 - .NET 11 support: all runtime packages (`Facet.Attributes`, `Facet.Extensions`, `Facet.Mapping`, `Facet.Mapping.Expressions`, `Facet.Extensions.EFCore`, `Facet.Extensions.EFCore.Mapping`, `Facet.Dashboard`) now ship a `net11.0` build. `Facet.Extensions.EFCore` and `Facet.Extensions.EFCore.Mapping` use EF Core 11 on .NET 11 (EF Core 11 runs only on .NET 11; other targets keep their EF Core line).
-- Added `SetAccessor` parameter to `[Facet]` with `PropertySetAccessor` enum (`Preserve` / `Set` / `Init`) to override the set accessor emitted on all generated properties (#381). Supports the immutable builder pattern: one mutable facet for building, one init-only facet as the frozen read model.
-- Each facet type now emits two generated files by default: `{Type}.Properties.g.cs` (property declarations) and `{Type}.Mappings.g.cs` (constructors, projections, and conversion methods). Opt out globally by setting `<Facet_SplitGeneratedFiles>false</Facet_SplitGeneratedFiles>` in your `.csproj` or `Directory.Build.props` to restore the previous single-file output.
+
+## [6.7.0] - 2026-10-30
 
 ### Changed
 
@@ -20,8 +31,24 @@ All notable changes to Facet are documented in this file.
 - `SelectFacet<TSource, TTarget>` and the EF Core `ToFacetsAsync<TSource, TTarget>` / `FirstFacetAsync<TSource, TTarget>` / … overloads now accept a `TSource` that derives from the facet's source type, such as an EF table-per-hierarchy subtype (`db.Set<Admin>().ToFacetsAsync<Admin, UserDto>()` with `[Facet(typeof(User))]`). They threw `InvalidCastException`. Multi-source facets now also find the right `ProjectionFrom{Source}` for a subtype, in both overloads.
 - A `[Facet]` whose source type is declared without a namespace (top-level statements, minimal APIs) now compiles. The generated code named members after `global::Source`, e.g. `ProjectionFromglobal::User` (CS0687).
 - **Security:** `Facet.Dashboard`'s `RequireAuthentication` / `AuthenticationPolicy` now also protect the JSON API endpoint (`{RoutePrefix}/api/facets`). Previously only the HTML page required authorization, so the JSON API, enabled by default, served the full source and facet model to anonymous callers.
-- `CopyDocs` no longer drops inline markup from the copied documentation. `<see cref="..."/>` and `<see langword="..."/>` used to vanish from the sentence (a summary read "see ." in Swagger/Scalar), `<c>` and `<para>` lost their markup, and an escaped `&lt;` was written back unescaped (CS1570 in the consuming project). Crefs are copied in documentation-ID form (`P:Namespace.Type.Member`), which the compiler does not rebind, so a facet in another namespace than its source still gets no CS1574 (#45). A `paramref`/`typeparamref` to a parameter the facet does not have becomes `<c>name</c>`.
-- `[GenerateDtos]` no longer fails with CS8784 ("Generator 'GenerateDtosGeneratorHoist' failed to initialize … FileNotFoundException … SourceGenerator.Foundations.Contracts") when the compiler server already holds a Facet of 6.6.8 or older, e.g. from another solution built on the same machine. The DTOs were then not generated at all (CS0246 wherever they are used). Fixed in SourceGenerator.Foundations 2.0.17, which resolves embedded assemblies by name and version instead of by simple name.
+
+## [6.6.4 – 6.6.15] - 2026-05-23 to 2026-10-15
+
+### Added
+
+- Added `SetAccessor` parameter to `[Facet]` with `PropertySetAccessor` enum (`Preserve` / `Set` / `Init`) to override the set accessor emitted on all generated properties (#381). Supports the immutable builder pattern: one mutable facet for building, one init-only facet as the frozen read model. (6.6.5)
+- Each facet type now emits two generated files by default: `{Type}.Properties.g.cs` (property declarations) and `{Type}.Mappings.g.cs` (constructors, projections, and conversion methods). Opt out globally by setting `<Facet_SplitGeneratedFiles>false</Facet_SplitGeneratedFiles>` in your `.csproj` or `Directory.Build.props` to restore the previous single-file output. (6.6.7)
+- Assembly-level `[GenerateDtosFor]` generates DTOs for entities in another assembly (#400), with `TsInterfaceName` (#408) and `AdditionalAttributes` (#414). (6.6.9)
+- `OutputType` is a `[Flags]` enum with `Partial` as a composable modifier (#396). (6.6.9)
+- `DtoPreset` (`ResponsePartial`, `RequestPartial`, `InterfaceRequest`) applies common `[GenerateDtos]` defaults. (6.6.9)
+- `ExcludeNavigationProperties` on `[GenerateDtos]`, driven by an EF model manifest, with diagnostics FAC103–FAC108 (#408). (6.6.9)
+- Patch DTOs support JSON Merge Patch (RFC 7396) on the wire for System.Text.Json and Newtonsoft.Json, through generated converters for `Optional<T>` (#397). (6.6.9)
+
+### Fixed
+
+- `Projection` of facets that inherit from another facet, including multi-level chains (#382, #384). (6.6.4, 6.6.6)
+- `CopyDocs` no longer drops inline markup from the copied documentation. `<see cref="..."/>` and `<see langword="..."/>` used to vanish from the sentence (a summary read "see ." in Swagger/Scalar), `<c>` and `<para>` lost their markup, and an escaped `&lt;` was written back unescaped (CS1570 in the consuming project). Crefs are copied in documentation-ID form (`P:Namespace.Type.Member`), which the compiler does not rebind, so a facet in another namespace than its source still gets no CS1574 (#45). A `paramref`/`typeparamref` to a parameter the facet does not have becomes `<c>name</c>`. (6.6.13)
+- `[GenerateDtos]` no longer fails with CS8784 ("Generator 'GenerateDtosGeneratorHoist' failed to initialize … FileNotFoundException … SourceGenerator.Foundations.Contracts") when the compiler server already holds a Facet of 6.6.8 or older, e.g. from another solution built on the same machine. The DTOs were then not generated at all (CS0246 wherever they are used). Fixed in SourceGenerator.Foundations 2.0.17, which resolves embedded assemblies by name and version instead of by simple name. (6.6.14)
 
 ## [6.6.3] - 2026-05-22
 
