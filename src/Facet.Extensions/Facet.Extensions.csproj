@@ -4,7 +4,8 @@
         <TargetFrameworks>net8.0;net9.0;net10.0;net11.0</TargetFrameworks>
         <IsPackable>true</IsPackable>
         <PackageId>Facet.Extensions</PackageId>
-        <Description>Provider-agnostic extension methods for Facet.</Description>
+        <Description>Provider-agnostic extension methods for Facet: map, project and patch between source models and generated DTOs (ToFacet, SelectFacet, ToSource, ApplyFacet). Works with any LINQ provider and has no EF Core dependency.</Description>
+        <PackageTags>facet dto mapping object-mapping projection linq source-generator</PackageTags>
         <PackageReadmeFile>README.md</PackageReadmeFile>
     </PropertyGroup>
 

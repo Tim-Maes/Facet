@@ -18,14 +18,30 @@
 [![CD](https://github.com/Tim-Maes/Facet/actions/workflows/release.yml/badge.svg)](https://github.com/Tim-Maes/Facet/actions/workflows/release.yml)
 [![NuGet](https://img.shields.io/nuget/v/Facet.svg)](https://www.nuget.org/packages/Facet)
 [![Downloads](https://img.shields.io/nuget/dt/Facet.svg)](https://www.nuget.org/packages/Facet)
-[![GitHub](https://img.shields.io/github/license/Tim-Maes/Facet.svg)](https://github.com/Tim-Maes/Facet/blob/main/LICENSE.txt)
+[![GitHub](https://img.shields.io/github/license/Tim-Maes/Facet.svg)](https://github.com/Tim-Maes/Facet/blob/master/LICENSE.txt)
 [![Discord](https://img.shields.io/discord/1443287393825329223?color=%237289da&label=Discord&logo=discord&logoColor=%237289da&style=flat-square)](https://discord.gg/yGDBhGuNMB)
 
 </div>
 
 ---
 
-**Facet** is a C# source generator that eliminates DTO boilerplate. Declare what you want, and Facet generates the type, constructor, LINQ projection, and reverse mapping, all at compile time with zero runtime overhead.
+<div align="center">
+
+**Declare intent. Generate implementation.**
+
+</div>
+
+**Facet** is a declarative, compile-time source generation library for .NET. It generates DTOs, constructors, mappings and LINQ projections directly from your domain models.
+
+Instead of hand-writing repetitive transformations, or asking an AI coding agent to write them for you, you declare the shape you want and let deterministic source generation produce the implementation at compile time. The result is ordinary C# that you can read, debug and step through.
+
+- **Less code to write.** One attribute instead of a DTO class, a constructor, a projection and a reverse mapping.
+- **Less code to generate.** A developer or coding agent writes the declaration, not the implementation.
+- **Less code to maintain.** Generated code is rebuilt on every compile and is never edited by hand.
+- **More intent preserved.** `Include`, `NestedFacets` and `[MapFrom]` state *what* the contract is, so reviewers read the intent instead of the plumbing.
+- **Predictable implementations.** The same declaration always produces the same code, checked by the compiler and by Facet's Roslyn analyzers.
+
+Facet is a general-purpose .NET library. It works the same whether a declaration is written by you, your team or an AI agent.
 
 ## :gem: What is a Facet?
 
@@ -36,22 +52,64 @@ Think of your domain model as a **gem with many facets**! Different views for di
 
 Instead of manually creating each facet, **Facet** auto-generates them from a single source of truth. Generates constructors, projections, reverse mappings, patch, etc...
 
-## :clipboard: Documentation
+## :zap: At a Glance
 
-- **[Documentation & Guides](https://github.com/Tim-Maes/Facet/wiki)**
-- **[Facet Dashboard](https://github.com/Tim-Maes/Facet/tree/master/src/Facet.Dashboard)**
-- [What is being generated?](docs/07_WhatIsBeingGenerated.md)
-- [Configure generated files output location](docs/12_GeneratedFilesOutput.md)
-- [Global configuration defaults](docs/21_GlobalConfigurationDefaults.md) - Override attribute defaults project-wide
-- [Changelog](CHANGELOG.md)
+```csharp
+using Facet;
 
-## :handshake: Community
+public class User
+{
+    public int Id { get; set; }
+    public string FirstName { get; set; } = string.Empty;
+    public string LastName { get; set; } = string.Empty;
+    public string Email { get; set; } = string.Empty;
+    public string PasswordHash { get; set; } = string.Empty;
+    public DateTime CreatedAt { get; set; }
+}
 
-- [Contributing Guide](CONTRIBUTING.md)
-- [Code of Conduct](CODE_OF_CONDUCT.md)
-- [Governance](GOVERNANCE.md)
-- [Security Policy](SECURITY.md)
-- [Support Guide](SUPPORT.md)
+// A public API contract: list exactly the members you intend to expose.
+[Facet(typeof(User), Include = [nameof(User.Id), nameof(User.FirstName), nameof(User.LastName), nameof(User.Email)])]
+public partial record UserResponse;
+```
+
+From that one declaration, Facet generates the four properties, a constructor from `User` and a `Projection` expression:
+
+```csharp
+// In memory
+var response = new UserResponse(user);
+
+// In a LINQ / EF Core query: only Id, FirstName, LastName and Email are selected
+var responses = await dbContext.Users
+    .Select(UserResponse.Projection)
+    .ToListAsync();
+```
+
+`PasswordHash`, `CreatedAt` and any property added to `User` later stay out of the contract until someone deliberately adds them to `Include`. See [Explicit inclusion or exclusion?](#explicit-inclusion-or-exclusion) for when to use each style.
+
+## :rocket: Quick Start
+
+**1. Install the package**
+
+```
+dotnet add package Facet
+```
+
+Add the optional packages you need:
+
+| Package | Add it when you need |
+|---------|----------------------|
+| `Facet.Extensions` | `ToFacet`, `SelectFacet`, `ToSource` and `ApplyFacet` helpers for any LINQ provider |
+| `Facet.Extensions.EFCore` | Async EF Core helpers (`ToFacetsAsync`, `FirstFacetAsync`, `UpdateFromFacet`) and the EF model manifest for `[GenerateDtos]` |
+| `Facet.Mapping` | Custom mapping interfaces: `IFacetMapConfiguration`, async mappers, before/after hooks, `IFacetProjectionMapConfiguration` |
+| `Facet.Mapping.Expressions` | Transforming predicates and selectors between entities and their facets |
+| `Facet.Extensions.EFCore.Mapping` | Async custom mappers (with dependency injection) on EF Core queries |
+| `Facet.Dashboard` | A dashboard that visualizes your facets in ASP.NET Core |
+
+**2. Declare a facet** on a `partial` class, record or struct, as shown [above](#zap-at-a-glance).
+
+**3. Build.** The generated code is part of your compilation. To see it as files, follow [Configure generated files output location](docs/12_GeneratedFilesOutput.md).
+
+**4. Use it** through the generated constructor, `Projection`, or the `Facet.Extensions` helpers. The [examples](#books-examples) below cover nested objects, custom mapping, EF Core and more.
 
 ## :star: Features
 
@@ -92,38 +150,75 @@ Instead of manually creating each facet, **Facet** auto-generates them from a si
 - Supports **.NET 8, .NET 9, .NET 10, and .NET 11**
 - Zero runtime cost, no reflection, everything generated at compile time
 
-## :rocket: Quick Start
+## :shield: Why Declarative, Compile-Time Generation?
 
-<details>
-  <summary>Installation</summary>
-  
-### Install the NuGet Package
+- **The compiler checks the declaration.** A misspelled member in `Include` or `Exclude` is an error (FAC004), a facet type that is not `partial` is an error (FAC003), and combining `Include` with `Exclude` is an error (FAC009). Using `nameof(...)` keeps member references rename-safe.
+- **One declaration, consistent code paths.** The constructor, `FromSource`, `Projection` and (optionally) `ToSource` are generated from the same declaration, so in-memory mapping and query projection are produced from one definition instead of being maintained separately. Custom `Configuration.Map` logic runs in constructors only; use `[MapFrom]` expressions or `IFacetProjectionMapConfiguration` for values that must also appear in `Projection` (see [Custom Mapping](docs/04_CustomMapping.md#projection-mapping-ifacetprojectionmapconfiguration)).
+- **Generated code is inspectable.** It is plain C#. You can [write it to disk](docs/12_GeneratedFilesOutput.md), review it and debug it.
+- **Model drift becomes visible.** With an opt-in `SourceSignature`, a change to the members a facet tracks raises warning FAC022 until someone acknowledges it ([Source Signature](docs/16_SourceSignature.md)). For `[GenerateDtos]`, an EF model manifest makes a stale or missing model entry a build diagnostic (FAC105, FAC106).
+- **Analyzer rules cover the configuration.** See the [Analyzer Rules](docs/13_AnalyzerRules.md) for the full list.
+
+### Explicit inclusion or exclusion?
+
+Facet supports two ways to select members, and they behave differently when the source model grows:
+
+| | `Include = [...]` (explicit) | Exclude list (implicit) |
+|---|---|---|
+| A property added to the source later | Not exposed until it is added to `Include` | Exposed automatically, in the type and in `Projection` |
+| Typical use | Public API responses, contracts consumed by other teams or services, anything near sensitive data | Internal read models, admin views, DTOs intended to mirror the entity |
+| Maintenance cost | New fields must be added deliberately | New sensitive fields must be excluded deliberately |
+
+```csharp
+// Explicit: new User properties never leak into this public contract.
+[Facet(typeof(User), Include = [nameof(User.Id), nameof(User.FirstName), nameof(User.LastName), nameof(User.Email)])]
+public partial record UserResponse;
+
+// Implicit: everything except PasswordHash, including properties added later.
+[Facet(typeof(User), nameof(User.PasswordHash))]
+public partial record UserAdminView;
+```
+
+Neither style is right for every DTO. Exclusion is less work when a DTO is meant to follow the entity, while explicit inclusion makes every exposed member a reviewed decision. When you use exclusion for a contract that matters, adding a `SourceSignature` makes Facet warn (FAC022) whenever the set of included members changes, including when a new property appears on the source.
+
+## :robot: Facet in Agentic and Spec-Driven Development
+
+AI coding agents have made code cheap to produce. They have not made it cheap to own: every generated line still has to be reviewed, tested and kept consistent as the domain model changes. DTOs, mapping methods and projections are exactly the kind of repetitive code where small inconsistencies creep in, whether a person or an agent writes them.
+
+Facet changes what an agent needs to write:
+
+| Approach | What gets written | What you review and maintain |
+|---|---|---|
+| Agent writes mapping code | DTO classes, constructors or mapping methods, `Select` projections, reverse mappings | All of it, for every DTO, after every model change |
+| Agent writes a Facet declaration | One attribute naming the source type, the members and any nested facets | The declaration |
+| Facet's source generator implements it | Constructors, `FromSource`, `Projection`, `ToSource`, generated at compile time | Nothing by hand; the output is regenerated on every build |
+
+The agent expresses *transformation intent*. The source generator turns that intent into an implementation deterministically, so the same declaration produces the same code no matter who or what wrote it. Agent-written declarations go through the same guardrails as hand-written ones: compiler errors for invalid member names, `nameof` references, analyzer diagnostics, optional source signature tracking, and generated code you can inspect.
+
+In spec-driven development, a specification usually lists the fields a contract exposes, the fields it must not expose, and how it is queried. A Facet declaration maps closely to that list, which makes it straightforward to review against the specification. A successful build only shows that a declaration is valid. It does not show that the contract matches the specification, so acceptance tests are still needed.
+
+## :jigsaw: Official Agent Skill
+
+Facet provides an official [agent skill](https://github.com/Tim-Maes/Facet/tree/master/skills/facet) that follows the open [Agent Skills specification](https://agentskills.io/specification). It teaches compatible coding agents, such as Claude Code, OpenAI Codex, GitHub Copilot and OpenCode, how to use Facet well: checking the installed version, choosing between explicit inclusion and exclusion, keeping projections database-translatable, resolving Facet diagnostics, and recognizing when a hand-written DTO is the better choice.
 
 ```
-dotnet add package Facet
+npx skills add Tim-Maes/Facet --skill facet
 ```
 
-For LINQ helpers:
-```
-dotnet add package Facet.Extensions
-```
+The skill is optional and separate from the NuGet packages. It guides the agent; it does not change what Facet generates. The [Agent Skills guide](https://github.com/Tim-Maes/Facet/blob/master/docs/22_AgentSkills.md) covers installation for each agent, manual installation, updating, and example prompts.
 
-For EF Core support:
-```
-dotnet add package Facet.Extensions.EFCore
-```
+## :clipboard: Documentation
 
-For advanced EF Core custom mappers (with DI support):
-```
-dotnet add package Facet.Extensions.EFCore.Mapping
-```
+- **[Documentation & Guides](https://github.com/Tim-Maes/Facet/wiki)**
+- **[Facet Dashboard](https://github.com/Tim-Maes/Facet/tree/master/src/Facet.Dashboard)**
+- [What is being generated?](docs/07_WhatIsBeingGenerated.md)
+- [Configure generated files output location](docs/12_GeneratedFilesOutput.md)
+- [Global configuration defaults](docs/21_GlobalConfigurationDefaults.md) - Override attribute defaults project-wide
+- [Analyzer rules](docs/13_AnalyzerRules.md)
+- [Agent Skills guide](https://github.com/Tim-Maes/Facet/blob/master/docs/22_AgentSkills.md) - Use the official Facet skill with AI coding agents
+- [Changelog](CHANGELOG.md)
 
-For expression transformation utilities:
-```
-dotnet add package Facet.Mapping.Expressions
-```
-  
-</details>
+## :books: Examples
+
  <details>
     <summary>Define Facets</summary>
    
@@ -275,7 +370,8 @@ user.ApplyFacet(userFacet);
 user.ApplyFacet<User, UserFacet>(userFacet); // Much faster
 
 // Patch with change tracking
-bool hasChanges = userFacet.ApplyFacetWithChanges<user, userDto>(userFacet);
+var result = user.ApplyFacetWithChanges<User, UserFacet>(userFacet);
+bool hasChanges = result.HasChanges; // result.ChangedProperties lists the property names
 
 // LINQ queries
 var users = users.SelectFacets<UserFacet>();
@@ -303,6 +399,8 @@ public partial class UserDto
     public int Age { get; set; }
 }
 ```
+
+> `Map` runs in the generated constructors and `FromSource`, not in the `Projection` expression, because arbitrary method calls cannot be translated to SQL. Values that must also be filled by `Projection` belong in a `[MapFrom]` expression or an [`IFacetProjectionMapConfiguration`](docs/04_CustomMapping.md#projection-mapping-ifacetprojectionmapconfiguration).
 </details>
 
 <details>
@@ -966,7 +1064,7 @@ var orders = await dbContext.Orders
 
 #### Reverse Mapping (Facet -> Entity)
 ```csharp
-[Facet(typeof(User)]
+[Facet(typeof(User))]
 public partial class UpdateUserDto { }
 
 [HttpPut("{id}")]
@@ -1070,6 +1168,7 @@ public class User
 // - UserResponse (includes all)
 // - UserQuery (all properties nullable)
 // - UpsertUserRequest (includes Id, for create/update operations)
+// - UserPatch (Optional<T> properties, for partial updates)
 ```
 
 `[GenerateDtos]` also supports enum conversion via `ConvertEnumsTo`, just like `[Facet]`:
@@ -1087,9 +1186,10 @@ public class Order
 #### Entities with Smart Exclusions
 
 ```csharp
-[GenerateAuditableDtos(
+[GenerateDtos(
     Types = DtoTypes.Create | DtoTypes.Update | DtoTypes.Response,
     OutputType = OutputType.Record,
+    ExcludeAuditFields = true,
     ExcludeProperties = [nameof(Product.Password)])]
 public class Product
 {
@@ -1100,7 +1200,9 @@ public class Product
     public string CreatedBy { get; set; } // Auto-excluded (audit)
 }
 
-// Auto-excludes audit fields: CreatedAt, UpdatedAt, CreatedBy, UpdatedBy
+// ExcludeAuditFields = true excludes CreatedAt, UpdatedAt, CreatedDate, UpdatedDate,
+// CreatedBy, UpdatedBy, CreatedById and UpdatedById.
+// (Replaces the obsolete [GenerateAuditableDtos] attribute.)
 ```
 
 #### Multiple Configurations for Fine-Grained Control
@@ -1412,6 +1514,15 @@ Collection mapping benchmark:
 Nested mappings:
 
 <img width="1298" height="212" alt="image" src="https://github.com/user-attachments/assets/9fd66b64-fe6e-49c0-a0e0-831bcaf1645e" />
+
+## :handshake: Community
+
+- [Contributing Guide](CONTRIBUTING.md)
+- [Code of Conduct](CODE_OF_CONDUCT.md)
+- [Governance](GOVERNANCE.md)
+- [Security Policy](SECURITY.md)
+- [Support Guide](SUPPORT.md)
+- [Discord](https://discord.gg/yGDBhGuNMB)
 
 ## Contributors
 

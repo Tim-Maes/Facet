@@ -4,8 +4,8 @@
         <TargetFramework>netstandard2.0</TargetFramework>
         <IsPackable>true</IsPackable>
         <PackageId>Facet</PackageId>
-        <Description>A Roslyn source generator for models and projections.</Description>
-        <PackageTags>source-generator dto projection facet mapper</PackageTags>
+        <Description>Declarative, compile-time source generator for .NET. Generates DTOs, constructors, object mappings and LINQ / Entity Framework Core projections from your domain models, with Roslyn analyzers that validate each declaration.</Description>
+        <PackageTags>facet source-generator dto dto-generation mapper object-mapping projection linq efcore entity-framework-core compile-time roslyn</PackageTags>
         <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
         <Title>Facet</Title>
         <PackageReadmeFile>README.md</PackageReadmeFile>

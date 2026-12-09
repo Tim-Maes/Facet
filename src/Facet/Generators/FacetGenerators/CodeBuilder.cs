@@ -818,7 +818,7 @@ internal static class CodeBuilder
     private static void GeneratePositionalDeclaration(StringBuilder sb, FacetTargetModel model, string keyword, string indent)
     {
         var parameters = string.Join(", ",
-            model.Members.Select(m =>
+            CodeGenerationHelpers.GetPositionalMembers(model).Select(m =>
             {
                 var param = $"{m.TypeName} {m.Name}";
                 
